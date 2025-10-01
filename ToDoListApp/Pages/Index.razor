@@ -1,0 +1,161 @@
+﻿@page "/"
+@inject ToDoListApp.Services.TaskService TaskService
+
+<h3>My To Do List</h3>
+
+<!-- Add Task Form -->
+<EditForm Model="newTask" OnValidSubmit="HandleValidSubmit">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div>
+        <label>Title:</label>
+        <InputText @bind-Value="newTask.Title" class="form-control" />
+    </div>
+
+    <div>
+        <label>Description:</label>
+        <InputTextArea @bind-Value="newTask.Description" class="form-control" />
+    </div>
+
+    <div>
+        <label>Priority:</label>
+        <InputNumber @bind-Value="newTask.Priority" class="form-control" />
+        <span>(1 = Low, 2 = Medium, 3 = High)</span>
+    </div>
+
+    <button type="submit" class="btn btn-primary">Add Task</button>
+</EditForm>
+
+<hr />
+
+<!-- Filters -->
+<div>
+    <button class="btn btn-secondary" @onclick="() => SetFilter(FilterType.All)">All</button>
+    <button class="btn btn-secondary" @onclick="() => SetFilter(FilterType.Pending)">Pending</button>
+    <button class="btn btn-secondary" @onclick="() => SetFilter(FilterType.Completed)">Completed</button>
+</div>
+
+<!-- Sorting -->
+<div class="mt-2">
+    <label>Sort by:</label>
+    <select @onchange="OnSortChanged">
+        <option value="date_desc">Newest First</option>
+        <option value="date_asc">Oldest First</option>
+        <option value="priority_desc">Priority High → Low</option>
+        <option value="priority_asc">Priority Low → High</option>
+    </select>
+</div>
+
+<hr />
+
+<!-- Show Tasks -->
+@if (filteredTasks == null)
+{
+    <p>Loading...</p>
+}
+else if (!filteredTasks.Any())
+{
+    <p>No tasks match this filter.</p>
+}
+else
+{
+    <ul>
+        @foreach (var t in filteredTasks)
+        {
+            <li>
+                <b>@t.Title</b> - Priority: @t.Priority - Created: @t.CreatedOnUtc.ToShortDateString()
+                @(t.IsCompleted ? "(Done)" : "")
+
+                <button class="btn btn-success btn-sm" @onclick="() => MarkAsComplete(t.Id)" disabled="@t.IsCompleted">
+                    ✅ Complete
+                </button>
+
+                <button class="btn btn-danger btn-sm" @onclick="() => DeleteTask(t.Id)">
+                    ❌ Delete
+                </button>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private List<ToDoListApp.Models.TaskItem>? tasks;
+    private List<ToDoListApp.Models.TaskItem>? filteredTasks;
+    private ToDoListApp.Models.TaskItem newTask = new();
+
+    private FilterType currentFilter = FilterType.All;
+    private string currentSort = "date_desc";
+
+    protected override async Task OnInitializedAsync()
+    {
+        tasks = await TaskService.GetTasksAsync();
+        ApplyFilter();
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        await TaskService.CreateTaskAsync(newTask);
+        newTask = new();
+        tasks = await TaskService.GetTasksAsync();
+        ApplyFilter();
+    }
+
+    private async Task MarkAsComplete(int id)
+    {
+        var task = await TaskService.GetTaskItemAsync(id);
+        if (task != null && !task.IsCompleted)
+        {
+            task.IsCompleted = true;
+            await TaskService.UpdateTaskAsync(task);
+            tasks = await TaskService.GetTasksAsync();
+            ApplyFilter();
+        }
+    }
+
+    private async Task DeleteTask(int id)
+    {
+        await TaskService.DeleteTaskAsync(id);
+        tasks = await TaskService.GetTasksAsync();
+        ApplyFilter();
+    }
+
+    private void SetFilter(FilterType filter)
+    {
+        currentFilter = filter;
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        if (tasks == null) return;
+
+        var result = currentFilter switch
+        {
+            FilterType.Pending => tasks.Where(t => !t.IsCompleted),
+            FilterType.Completed => tasks.Where(t => t.IsCompleted),
+            _ => tasks
+        };
+
+        filteredTasks = currentSort switch
+        {
+            "date_asc" => result.OrderBy(t => t.CreatedOnUtc).ToList(),
+            "priority_desc" => result.OrderByDescending(t => t.Priority).ToList(),
+            "priority_asc" => result.OrderBy(t => t.Priority).ToList(),
+            _ => result.OrderByDescending(t => t.CreatedOnUtc).ToList() // default
+        };
+    }
+
+    private void OnSortChanged(ChangeEventArgs e)
+    {
+        currentSort = e.Value?.ToString() ?? "date_desc";
+        ApplyFilter();
+    }
+
+    enum FilterType
+    {
+        All,
+        Pending,
+        Completed
+    }
+}
